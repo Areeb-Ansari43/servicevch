@@ -12,6 +12,7 @@ import {
   Users,
   Gauge,
   IdCard,
+  CreditCard,
   MessageSquare,
   AlertTriangle,
   Settings,
@@ -71,6 +72,7 @@ import { serviceDue } from "@/lib/service-due";
 import { RentLoggedList } from "@/components/rent-logged-list";
 import { Check as LucideCheck, ChevronDown as LucideChevronDown } from "lucide-react";
 import { BulkDriversView } from "@/components/bulk-drivers";
+import { CardPaymentsView } from "@/components/teya-pay";
 import { carTermsFor } from "@/lib/fleet-sheet";
 import { runExpiryScanNowFn } from "@/lib/email-admin.functions";
 
@@ -2145,6 +2147,7 @@ export type View =
   | "mileage"
   | "drivers"
   | "bulk"
+  | "card-payments"
   | "leads"
   | "accidents"
   | "generations"
@@ -2160,6 +2163,7 @@ export const VIEW_PATH: Record<View, string> = {
   mileage: "/driver-mileage",
   drivers: "/drivers",
   bulk: "/bulk-drivers",
+  "card-payments": "/card-payments",
   leads: "/whatsapp-leads",
   accidents: "/accident-cases",
   generations: "/generations",
@@ -2442,6 +2446,13 @@ export function FleetShell({ view }: { view: View }) {
                 toast={toast}
               />
             </RouteErrorBoundary>
+          ) : view === "card-payments" ? (
+            <RouteErrorBoundary
+              fallbackTitle="Card Payments Error"
+              fallbackMessage="Something went wrong on the Card Payments page. Please reload."
+            >
+              <CardPaymentsWithRecord data={data} toast={toast} />
+            </RouteErrorBoundary>
           ) : view === "leads" ? (
             <WhatsAppLeadsView toast={toast} />
           ) : view === "accidents" ? (
@@ -2564,6 +2575,7 @@ function Sidebar({
   const driverItems: NavItem[] = [
     { id: "drivers", label: "Drivers", Icon: Users },
     { id: "bulk", label: "Bulk Driver Recognition", Icon: IdCard },
+    { id: "card-payments", label: "Card Payments", Icon: CreditCard },
     { id: "mileage", label: "Driver Mileage", Icon: Gauge },
     { id: "leads", label: "WhatsApp Leads", Icon: MessageSquare },
     { id: "accidents", label: "Accident Cases", Icon: AlertTriangle },
@@ -2998,6 +3010,12 @@ function MobileBottomNav({
       label: "Reservations / Contracts",
       description: "Permission letters & contracts",
       Icon: Icon.Calendar,
+    },
+    {
+      id: "card-payments",
+      label: "Card Payments",
+      description: "Take payments on the Teya card machine",
+      Icon: (p: { className?: string }) => <CreditCard className={p.className} />,
     },
     {
       id: "bulk",
@@ -10160,5 +10178,42 @@ function AccidentCasesView({ toast }: { toast: (m: string, t?: Toast["type"]) =>
         </div>
       )}
     </div>
+  );
+}
+
+
+/* ---------------- Card Payments (Teya) ---------------- */
+function CardPaymentsWithRecord({
+  data,
+  toast,
+}: {
+  data: ReturnType<typeof useFleetData>;
+  toast: (m: string, t?: Toast["type"]) => void;
+}) {
+  // "Record for driver": a card payment taken on this page is settled through the Paid pop-up.
+  const [recording, setRecording] = useState<null | { driverId: string; paymentId: string; amountPence: number; after: () => void }>(null);
+  const driver = recording ? data.drivers.find((d) => d.id === recording.driverId) : null;
+  return (
+    <>
+      <CardPaymentsView
+        drivers={data.drivers.map((d) => ({ id: d.id, driver_name: d.driver_name, registration: d.registration, balance_due: d.balance_due }))}
+        onRecordForDriver={(driverId, paymentId, amountPence, after) => setRecording({ driverId, paymentId, amountPence, after })}
+        toast={toast}
+      />
+      {recording && driver && (
+        <RentPaidDialog
+          driver={driver}
+          recordingCard={{ amountPence: recording.amountPence }}
+          onClose={() => setRecording(null)}
+          onConfirm={async (opts) => {
+            await data.settleRent(driver.id, opts);
+            const { teyaMarkAppliedFn } = await import("@/lib/teya.functions");
+            await teyaMarkAppliedFn({ data: { id: recording.paymentId } });
+            toast(`${driver.driver_name}: card payment recorded, balance updated`);
+            recording.after();
+          }}
+        />
+      )}
+    </>
   );
 }
