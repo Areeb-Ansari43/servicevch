@@ -101,6 +101,9 @@ export const ENV_VARS: { name: string; required: boolean; purpose: string }[] = 
   { name: "GEMINI_API_KEY", required: false, purpose: "WhatsApp assistant, licence and odometer reading" },
   { name: "AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT", required: false, purpose: "Licence reading with Azure" },
   { name: "AZURE_DOCUMENT_INTELLIGENCE_KEY", required: false, purpose: "Licence reading with Azure" },
+  { name: "TEYA_ENV", required: false, purpose: "Teya card machine: staging (test) or production" },
+  { name: "TEYA_PARTNER_CLIENT_ID", required: false, purpose: "Teya card machine pairing" },
+  { name: "TEYA_PARTNER_CLIENT_SECRET", required: false, purpose: "Teya card machine pairing" },
   { name: "META_ACCESS_TOKEN", required: false, purpose: "WhatsApp messaging" },
   { name: "META_PHONE_NUMBER_ID", required: false, purpose: "WhatsApp messaging" },
 ];
