@@ -333,6 +333,13 @@ export function isMenuReset(text: string): boolean {
 
   if (!cleaned && text.trim().length > 0) return true;
 
+  // A greeting or "menu" is short. A longer message that merely starts with "Hi," or contains
+  // "start"/"help" (e.g. "Hi, I want the Vito ... ready to start ASAP") is a real message to answer.
+  const wordCount = cleaned.split(/\s+/).filter(Boolean).length;
+  if (wordCount > 5) {
+    return /\b(?:main menu|show (?:me )?(?:the )?menu|send (?:me )?(?:the )?menu|start (?:again|over)|restart)\b/i.test(cleaned);
+  }
+
   const resetKeywords = [
     "menu", "main menu", "restart", "start", "start again", "start over", "reset", "reopen", "begin",
     "options", "help", "info", "what can you do", "get started", "hello", "helo", "helloo", "hi", "hiii",
@@ -353,6 +360,25 @@ export function isMenuReset(text: string): boolean {
     "i",
   );
   return wordBoundaryPattern.test(cleaned);
+}
+
+/**
+ * A message with real content the customer wants answered: several words, or a question.
+ * These get a proper AI answer instead of the main menu, even on a new or closed chat.
+ */
+/** Added to a detailed customer message before it goes to the AI. */
+export const ANSWER_EVERY_QUESTION =
+  "[Instruction for the assistant, not from the customer: answer EVERY question in this message, " +
+  "one by one in the same order (numbered if they numbered them), using the live fleet and catalogue " +
+  "for price, fuel type, seats, deposit, mileage allowance, minimum term and availability. If they " +
+  "reject a car (price, term, fuel), suggest the closest cars that DO fit what they asked for, with prices. " +
+  "Only say the team will confirm for things you genuinely cannot know (exact colour, viewing time). " +
+  "Never reply with the main menu or a greeting only. Keep it short and friendly.]";
+
+export function isDetailedMessage(text: string): boolean {
+  if (isMenuReset(text)) return false;
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return words >= 8 || (words >= 4 && /\?/.test(text));
 }
 
 export function isOffScriptQuestion(text: string): boolean {
@@ -1955,12 +1981,14 @@ export async function handleAgentWebhookRequest(request: Request) {
         : null));
 
   const isHelp = isHelpMessage(content);
+  const detailed = !rawOption && !compactEligibilityAnswer && isDetailedMessage(content);
   if (
     (isNewLead || closed) &&
     !isMenuReset(content) &&
     !rawOption &&
     !compactEligibilityAnswer &&
-    !isHelp
+    !isHelp &&
+    !detailed
   ) {
     const reply = getWelcomeMenuText();
     const outbound = await sendWelcomeMenu(phone ?? chatId);
@@ -2139,6 +2167,15 @@ export async function handleAgentWebhookRequest(request: Request) {
 
   // A fresh menu tap is an explicit new session. Reopen the lead and let the
   // option branch send the next prompt instead of silently returning closed.
+  if (closed && detailed) {
+    // A returning customer with real questions: reopen the chat and answer them.
+    await db
+      .from("whatsapp_leads")
+      .update({ status: "active", ai_paused: false, closed_at: null, intent: null } as never)
+      .eq("id", leadId);
+    closed = false;
+    leadIntent = null;
+  }
   if (closed && !rawOption && !compactEligibilityAnswer) {
     console.info("[agent-webhook] conversation closed; no AI reply", { leadId });
     return json({ ok: true, lead_id: leadId, closed: true, reply: null, needs_human: false });
@@ -2159,7 +2196,8 @@ export async function handleAgentWebhookRequest(request: Request) {
       ? 2
       : !leadIntent && isAccidentRequest(content)
         ? 3
-        : !leadIntent && isCarRequest(content)
+        : // A detailed car question gets answered by the AI rather than the canned first prompt.
+          !leadIntent && isCarRequest(content) && !detailed
           ? 1
           : null);
 
@@ -3584,7 +3622,7 @@ export async function handleAgentWebhookRequest(request: Request) {
   const aiStartedAt = new Date().toISOString();
   const ai = await generateReply(
     history,
-    content,
+    detailed ? `${content}\n\n${ANSWER_EVERY_QUESTION}` : content,
     Boolean(mediaUrl),
     (fleet ?? []) as FleetVehicle[],
   );

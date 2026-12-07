@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Check, Wallet, X } from "lucide-react";
+import { Check, CreditCard, Wallet, X } from "lucide-react";
+import { TeyaChargeDialog, useTeyaStatus } from "@/components/teya-pay";
 import type { DriverTrack } from "@/lib/fleet-data";
 import { addDays, rentState } from "@/lib/rent-cycle";
 
@@ -76,6 +77,7 @@ export function RentPaidDialog({
   driver,
   onConfirm,
   onClose,
+  recordingCard = null,
 }: {
   driver: DriverTrack;
   onConfirm: (opts: {
@@ -84,7 +86,11 @@ export function RentPaidDialog({
     extraCharge: { amount: number; description: string } | null;
   }) => Promise<void>;
   onClose: () => void;
+  /** Recording a card payment already taken (Card Payments page): hides the card button. */
+  recordingCard?: { amountPence: number } | null;
 }) {
+  const teya = useTeyaStatus();
+  const [charging, setCharging] = useState(false);
   const weekly = Number(driver.weekly_rent || 0);
   const owed = Math.max(0, Number(driver.balance_due || 0));
   const charges = (driver.charges || []).filter(
@@ -134,17 +140,21 @@ export function RentPaidDialog({
   const advanceTooSmall = advance && totalPaid < owed;
   const blocked = advanceTooSmall || extraMissing;
 
+  const opts = () => ({
+    // The extra charge is added to what is owed first, so the rent total covers it too.
+    totalPaid: advance ? totalPaid + extraNow : null,
+    depositPaid: depositNow || null,
+    extraCharge: extraNow > 0 ? { amount: extraNow, description: extraDesc.trim() } : null,
+  });
+  // Everything taken in this payment: rent (or the advance total), extra charge and deposit.
+  const chargeTotal = Math.round(((advance ? totalPaid : owed) + extraNow + depositNow) * 100) / 100;
+
   const confirm = async () => {
     if (blocked) return;
     setSaving(true);
     setError(null);
     try {
-      await onConfirm({
-        // The extra charge is added to what is owed first, so the rent total covers it too.
-        totalPaid: advance ? totalPaid + extraNow : null,
-        depositPaid: depositNow || null,
-        extraCharge: extraNow > 0 ? { amount: extraNow, description: extraDesc.trim() } : null,
-      });
+      await onConfirm(opts());
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not record the payment");
@@ -156,7 +166,7 @@ export function RentPaidDialog({
   return (
     <div
       className="fixed inset-0 z-[95] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4"
-      onClick={onClose}
+      onClick={() => !charging && onClose()}
     >
       <div
         role="dialog"
@@ -370,7 +380,15 @@ export function RentPaidDialog({
           </p>
         )}
 
-        <div className="mt-4 flex justify-end gap-2">
+        {recordingCard && (
+          <p className="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+            Recording a card payment of {money(recordingCard.amountPence / 100)} already taken on the card machine.
+            {Math.abs(recordingCard.amountPence / 100 - chargeTotal) > 0.009 &&
+              ` The answers above add up to ${money(chargeTotal)}: adjust them to match.`}
+          </p>
+        )}
+
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
@@ -378,16 +396,44 @@ export function RentPaidDialog({
           >
             Cancel
           </button>
+          {!recordingCard && teya.ready && chargeTotal > 0 && (
+            <button
+              type="button"
+              disabled={saving || blocked}
+              onClick={() => setCharging(true)}
+              className="vch-press inline-flex items-center gap-1.5 rounded-lg border border-[#ff6a00]/60 bg-[#ff6a00]/10 px-4 py-2 text-xs font-bold text-[#ffb27a] hover:bg-[#ff6a00]/20 disabled:opacity-50"
+            >
+              <CreditCard className="h-3.5 w-3.5" /> Charge {money(chargeTotal)} on card machine
+            </button>
+          )}
           <button
             type="button"
             disabled={saving || blocked}
             onClick={confirm}
             className="vch-press inline-flex items-center gap-1.5 rounded-lg bg-[#ff6a00] px-4 py-2 text-xs font-bold text-white hover:bg-[#e05d00] disabled:opacity-50"
           >
-            <Check className="h-3.5 w-3.5" /> {saving ? "Saving…" : "Mark as paid"}
+            <Check className="h-3.5 w-3.5" /> {saving ? "Saving…" : recordingCard ? "Record payment" : "Mark as paid"}
           </button>
         </div>
       </div>
+      {charging && (
+        <div onClick={(e) => e.stopPropagation()}>
+        <TeyaChargeDialog
+          amount={chargeTotal}
+          description={`Rent${extraNow > 0 ? ` + ${extraDesc.trim()}` : ""}${depositNow > 0 ? " + deposit" : ""} · ${driver.registration || ""}`.trim()}
+          driverId={driver.id}
+          driverName={driver.driver_name}
+          // Card approved: record it exactly like "Mark as paid".
+          onSuccess={async () => {
+            await onConfirm(opts());
+          }}
+          onClose={(paid) => {
+            setCharging(false);
+            if (paid) onClose();
+          }}
+        />
+        </div>
+      )}
     </div>
   );
 }

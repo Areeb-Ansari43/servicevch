@@ -305,3 +305,52 @@ describe("emergency breakdown: thank the customer, alert the office", () => {
     expect(t.last).toMatch(/photo of the vehicle parked in front of The Auto Surgeon/);
   });
 });
+
+describe("detailed questions get answered, not the main menu", () => {
+  const NESMA_1 =
+    "Hi, thank you for checking.\n\nYes, I would like to go ahead with the Mercedes Vito - £370/week.\n\nCan you please confirm:\n1. Is it Vito Tourer?\n2. How many seats?\n3. What colour is it? Is it black?\n4. Is it PCO licensed and ready for Uber?\n5. Can I increase the mileage?\n6. When can I come to view it and collect?\n\nI have PCO licence and I am ready to start ASAP.\n\nThank you";
+  const NESMA_2 =
+    "No thank you, £370 is too expensive for me, and I don't want 8 weeks minimum.\n\nDo you have a Sharan for £180-£200 per week with no minimum term? If yes, I want that one.\n\nIf not, I will look elsewhere. Thank you, Nesma";
+
+  function captureAi() {
+    process.env.GEMINI_API_KEY = "test";
+    const prompts: string[] = [];
+    const inner = globalThis.fetch;
+    globalThis.fetch = (async (url: any, init: any) => {
+      if (String(url).includes("generativelanguage")) {
+        prompts.push(String(init?.body ?? ""));
+        return new Response(
+          JSON.stringify({ candidates: [{ content: { parts: [{ text: "1. It's the Vito Tourer, diesel, 8 seats." }] } }] }),
+          { status: 200 },
+        );
+      }
+      return inner(url, init);
+    }) as any;
+    return prompts;
+  }
+  const isMenu = (t: string) => /How can we assist you today/.test(t);
+
+  it("a greeting alone still gets the menu", async () => {
+    const t = await say("Hi");
+    expect(t.texts.some(isMenu)).toBe(true);
+  });
+
+  it("a new customer's numbered questions go to the AI with 'answer every question'", async () => {
+    const prompts = captureAi();
+    const t = await say(NESMA_1);
+    expect(t.texts.some(isMenu)).toBe(false);
+    expect(t.texts.length).toBeGreaterThan(0);
+    expect(prompts.some((p) => p.includes("answer EVERY question") && p.includes("Vito Tourer"))).toBe(true);
+  });
+
+  it("a closed chat is reopened and the new questions answered", async () => {
+    captureAi();
+    await say("Hi");
+    tables.whatsapp_leads[0].status = "closed";
+    tables.whatsapp_leads[0].closed_at = new Date().toISOString();
+    const t = await say(NESMA_2);
+    expect(t.texts.some(isMenu)).toBe(false);
+    expect(t.texts.length).toBeGreaterThan(0);
+    expect(lead().status).not.toBe("closed");
+  });
+});

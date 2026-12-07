@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as GenerationsRouteImport } from './routes/generations'
 import { Route as DriversRouteImport } from './routes/drivers'
 import { Route as DriverMileageRouteImport } from './routes/driver-mileage'
+import { Route as CardPaymentsRouteImport } from './routes/card-payments'
 import { Route as BulkDriversRouteImport } from './routes/bulk-drivers'
 import { Route as AuditLogsRouteImport } from './routes/audit-logs'
 import { Route as AddVehicleRouteImport } from './routes/add-vehicle'
@@ -69,6 +70,11 @@ const DriversRoute = DriversRouteImport.update({
 const DriverMileageRoute = DriverMileageRouteImport.update({
   id: '/driver-mileage',
   path: '/driver-mileage',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CardPaymentsRoute = CardPaymentsRouteImport.update({
+  id: '/card-payments',
+  path: '/card-payments',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BulkDriversRoute = BulkDriversRouteImport.update({
@@ -207,6 +213,7 @@ export interface FileRoutesByFullPath {
   '/add-vehicle': typeof AddVehicleRoute
   '/audit-logs': typeof AuditLogsRoute
   '/bulk-drivers': typeof BulkDriversRoute
+  '/card-payments': typeof CardPaymentsRoute
   '/driver-mileage': typeof DriverMileageRoute
   '/drivers': typeof DriversRoute
   '/generations': typeof GenerationsRoute
@@ -240,6 +247,7 @@ export interface FileRoutesByTo {
   '/add-vehicle': typeof AddVehicleRoute
   '/audit-logs': typeof AuditLogsRoute
   '/bulk-drivers': typeof BulkDriversRoute
+  '/card-payments': typeof CardPaymentsRoute
   '/driver-mileage': typeof DriverMileageRoute
   '/drivers': typeof DriversRoute
   '/generations': typeof GenerationsRoute
@@ -274,6 +282,7 @@ export interface FileRoutesById {
   '/add-vehicle': typeof AddVehicleRoute
   '/audit-logs': typeof AuditLogsRoute
   '/bulk-drivers': typeof BulkDriversRoute
+  '/card-payments': typeof CardPaymentsRoute
   '/driver-mileage': typeof DriverMileageRoute
   '/drivers': typeof DriversRoute
   '/generations': typeof GenerationsRoute
@@ -309,6 +318,7 @@ export interface FileRouteTypes {
     | '/add-vehicle'
     | '/audit-logs'
     | '/bulk-drivers'
+    | '/card-payments'
     | '/driver-mileage'
     | '/drivers'
     | '/generations'
@@ -342,6 +352,7 @@ export interface FileRouteTypes {
     | '/add-vehicle'
     | '/audit-logs'
     | '/bulk-drivers'
+    | '/card-payments'
     | '/driver-mileage'
     | '/drivers'
     | '/generations'
@@ -375,6 +386,7 @@ export interface FileRouteTypes {
     | '/add-vehicle'
     | '/audit-logs'
     | '/bulk-drivers'
+    | '/card-payments'
     | '/driver-mileage'
     | '/drivers'
     | '/generations'
@@ -409,6 +421,7 @@ export interface RootRouteChildren {
   AddVehicleRoute: typeof AddVehicleRoute
   AuditLogsRoute: typeof AuditLogsRoute
   BulkDriversRoute: typeof BulkDriversRoute
+  CardPaymentsRoute: typeof CardPaymentsRoute
   DriverMileageRoute: typeof DriverMileageRoute
   DriversRoute: typeof DriversRoute
   GenerationsRoute: typeof GenerationsRoute
@@ -479,6 +492,13 @@ declare module '@tanstack/react-router' {
       path: '/driver-mileage'
       fullPath: '/driver-mileage'
       preLoaderRoute: typeof DriverMileageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/card-payments': {
+      id: '/card-payments'
+      path: '/card-payments'
+      fullPath: '/card-payments'
+      preLoaderRoute: typeof CardPaymentsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/bulk-drivers': {
@@ -665,6 +685,7 @@ const rootRouteChildren: RootRouteChildren = {
   AddVehicleRoute: AddVehicleRoute,
   AuditLogsRoute: AuditLogsRoute,
   BulkDriversRoute: BulkDriversRoute,
+  CardPaymentsRoute: CardPaymentsRoute,
   DriverMileageRoute: DriverMileageRoute,
   DriversRoute: DriversRoute,
   GenerationsRoute: GenerationsRoute,
