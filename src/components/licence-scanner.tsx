@@ -9,6 +9,8 @@ export type LicenceValues = {
   licenceNumber: string | null;
   /** Fields staff should double-check ("check"), keyed by field. */
   check: { fullName: boolean; expiryDate: boolean; licenceNumber: boolean };
+  /** Number plate found in the Google Drive folder names (Drive links only), e.g. "BD20XPU". */
+  vehicleReg?: string | null;
 };
 
 const MAX_BYTES = 9 * 1024 * 1024;
@@ -51,6 +53,7 @@ export function LicenceScanner({ onRead }: { onRead: (v: LicenceValues) => void 
   const driveFn = useServerFn(readDrivingLicenceFromDriveFn);
   const [link, setLink] = useState("");
   const [fetching, setFetching] = useState(false);
+  const [folders, setFolders] = useState<string[] | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -77,6 +80,7 @@ export function LicenceScanner({ onRead }: { onRead: (v: LicenceValues) => void 
         return;
       }
       setFileName(file.name);
+      setFolders(null);
       setBusy(true);
       try {
         let dataUrl = await fileToDataUrl(file);
@@ -101,7 +105,7 @@ export function LicenceScanner({ onRead }: { onRead: (v: LicenceValues) => void 
   );
 
   /** Same handling for an upload and a Drive link: show the read, then fill the form. */
-  function applyResult(res: LicenceReadResult | undefined) {
+  function applyResult(res: LicenceReadResult | undefined, extra: { vehicleReg?: string | null } = {}) {
     if (!res || typeof res !== "object" || !res.fullName) {
       throw new Error(
         "The licence reader didn't answer (server error). Please try again or type the details in.",
@@ -121,6 +125,7 @@ export function LicenceScanner({ onRead }: { onRead: (v: LicenceValues) => void 
         expiryDate: res.expiryDate.confidence !== "high",
         licenceNumber: res.licenceNumber.confidence !== "high",
       },
+      vehicleReg: extra.vehicleReg ?? null,
     });
   }
 
@@ -137,16 +142,18 @@ export function LicenceScanner({ onRead }: { onRead: (v: LicenceValues) => void 
     setFetching(true);
     setBusy(true);
     setResult(null);
+    setFolders(null);
     setFileName("Google Drive file");
     try {
       const res = await driveFn({ data: { link: value } });
       if ("preview" in res) setPreview(res.preview ?? null);
       if ("fileName" in res && res.fileName) setFileName(res.fileName);
+      if ("folders" in res && res.folders?.length) setFolders(res.folders);
       if (!res.ok) {
         setError(res.error);
         return;
       }
-      applyResult(res.read as LicenceReadResult);
+      applyResult(res.read as LicenceReadResult, { vehicleReg: res.vehicleReg ?? null });
       setLink("");
     } catch {
       setError("Couldn't reach the server. Check your connection and try again.");
@@ -288,9 +295,18 @@ export function LicenceScanner({ onRead }: { onRead: (v: LicenceValues) => void 
             )}
           </button>
         </div>
-        <p className="mt-1.5 text-[10px] text-[#8b95a8]">
-          The file must be shared with the CRM's Google account. JPG, PNG, WebP or PDF, up to 10 MB.
-        </p>
+        {folders ? (
+          <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[11px] text-[#c9d1dc]" title={folders.join(" › ")}>
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0 text-[#ff8a3d]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+            </svg>
+            <span className="truncate">Folder: {folders.join(" › ")}</span>
+          </p>
+        ) : (
+          <p className="mt-1.5 text-[10px] text-[#8b95a8]">
+            The file must be shared with the CRM's Google account. JPG, PNG, WebP or PDF, up to 10 MB.
+          </p>
+        )}
       </div>
 
       {error && (

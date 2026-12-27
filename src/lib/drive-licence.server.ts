@@ -218,7 +218,46 @@ async function readCapped(res: Response, max: number): Promise<Uint8Array> {
   return out;
 }
 
-export type DriveFile = { bytes: Uint8Array; mimeType: LicenceMime; name: string };
+export type DriveFile = {
+  bytes: Uint8Array;
+  mimeType: LicenceMime;
+  name: string;
+  /** Folder names above the file, top first, e.g. ["E-CLASS", "BD20 XPU", "Previous Driver"]. */
+  folders: string[];
+  /** A UK number plate found in those folder names (nearest folder first), e.g. "BD20XPU". */
+  vehicleReg: string | null;
+};
+
+/** Current-style UK plate (AB12 CDE) as a whole word in a folder name (exported for tests). */
+export function regFromFolders(folders: string[]): string | null {
+  for (let i = folders.length - 1; i >= 0; i--) {
+    const m = folders[i].toUpperCase().match(/(?:^|[^A-Z0-9])([A-Z]{2}\d{2})\s?([A-Z]{3})(?=$|[^A-Z0-9])/);
+    if (m) return m[1] + m[2];
+  }
+  return null;
+}
+
+/**
+ * Walks up from the file's folder and collects folder names (at most 6 levels). Stops quietly
+ * at the first folder the service account can't see, so a missing name never blocks the read.
+ */
+async function folderTrail(firstParent: string | undefined, auth: Record<string, string>): Promise<string[]> {
+  const names: string[] = [];
+  let next = firstParent;
+  for (let i = 0; next && i < 6; i++) {
+    const res = await fetch(`${DRIVE_FILES}/${encodeURIComponent(next)}?fields=name,parents&supportsAllDrives=true`, {
+      headers: auth,
+      signal: AbortSignal.timeout(8000),
+    }).catch(() => null);
+    if (!res || !res.ok) break;
+    const j = (await res.json().catch(() => ({}))) as { name?: string; parents?: string[] };
+    if (!j.name) break;
+    names.unshift(j.name.slice(0, 120));
+    next = j.parents?.[0];
+  }
+  // Drive's top-level labels aren't useful in the path.
+  return names.filter((n) => !/^(my drive|computers)$/i.test(n));
+}
 
 /** Downloads a licence file from Drive by link, with every check applied. */
 export async function fetchLicenceFromDrive(link: string): Promise<DriveFile> {
@@ -231,13 +270,13 @@ export async function fetchLicenceFromDrive(link: string): Promise<DriveFile> {
   const fileUrl = `${DRIVE_FILES}/${encodeURIComponent(id)}`;
 
   // 1. Details first: type and size before downloading anything.
-  const metaRes = await fetch(`${fileUrl}?fields=id,name,mimeType,size&supportsAllDrives=true`, {
+  const metaRes = await fetch(`${fileUrl}?fields=id,name,mimeType,size,parents&supportsAllDrives=true`, {
     headers: auth,
     signal: AbortSignal.timeout(15000),
   }).catch(() => null);
   if (!metaRes) return fail("drive_error");
   if (!metaRes.ok) return driveFailure(metaRes, "file details");
-  const meta = (await metaRes.json()) as { name?: string; mimeType?: string; size?: string };
+  const meta = (await metaRes.json()) as { name?: string; mimeType?: string; size?: string; parents?: string[] };
   if (!meta.mimeType || !ALLOWED_DECLARED.test(meta.mimeType)) return fail("wrong_type");
   if (meta.size && Number(meta.size) > MAX_BYTES) return fail("too_large");
 
@@ -253,7 +292,9 @@ export async function fetchLicenceFromDrive(link: string): Promise<DriveFile> {
   // 3. The real type comes from the bytes, not the name or Drive's label.
   const real = sniffMime(bytes);
   if (!real) return fail("wrong_type");
-  return { bytes, mimeType: real, name: meta.name || "licence" };
+  // 4. Folder names (they usually include the car's plate). Never logged.
+  const folders = await folderTrail(meta.parents?.[0], auth);
+  return { bytes, mimeType: real, name: meta.name || "licence", folders, vehicleReg: regFromFolders(folders) };
 }
 
 export function toDataUrl(bytes: Uint8Array, mime: string): string {
@@ -284,9 +325,11 @@ export async function readLicenceFromDriveLink(link: string) {
         error: read.error || "The licence on that file couldn't be read. Try a clearer photo of the front.",
         preview,
         fileName: file.name,
+        folders: file.folders,
+        vehicleReg: file.vehicleReg,
       };
     }
-    return { ok: true as const, read, preview, fileName: file.name };
+    return { ok: true as const, read, preview, fileName: file.name, folders: file.folders, vehicleReg: file.vehicleReg };
   } catch (err) {
     if (err instanceof DriveLicenceError) return { ok: false as const, code: err.code, error: err.message };
     console.warn("[drive-licence] unexpected failure");

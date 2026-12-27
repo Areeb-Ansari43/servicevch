@@ -118,7 +118,7 @@ describe("fetching a licence from Drive", () => {
     const claims = JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
     expect(claims.scope).toBe("https://www.googleapis.com/auth/drive.readonly");
     expect(claims.aud).toBe("https://oauth2.googleapis.com/token");
-    expect(calls[1].url).toBe(`https://www.googleapis.com/drive/v3/files/${ID}?fields=id,name,mimeType,size&supportsAllDrives=true`);
+    expect(calls[1].url).toBe(`https://www.googleapis.com/drive/v3/files/${ID}?fields=id,name,mimeType,size,parents&supportsAllDrives=true`);
     expect(calls[1].headers.get("Authorization")).toBe("Bearer ya29.test");
     expect(calls[2].url).toBe(`https://www.googleapis.com/drive/v3/files/${ID}?alt=media&supportsAllDrives=true`);
   });
@@ -246,5 +246,57 @@ describe("Drive link and upload give the same result (dummy licence, AI faked)",
     }
     const all = logged.join("\n");
     for (const secret of ["TESTER", "Dummy", "TESTE901010", "dummy-licence", ID, "ya29", "PRIVATE KEY"]) expect(all).not.toContain(secret);
+  });
+});
+
+describe("folder names and the car's plate", () => {
+  it("finds a UK plate in the nearest folder name", async () => {
+    const { regFromFolders } = await import("./drive-licence.server");
+    expect(regFromFolders(["E-CLASS", "BD20 XPU", "Previous Driver"])).toBe("BD20XPU");
+    expect(regFromFolders(["Fleet", "bd20xpu - Mercedes"])).toBe("BD20XPU");
+    expect(regFromFolders(["LT69GSV", "Car Documents"])).toBe("LT69GSV");
+    expect(regFromFolders(["E-CLASS", "Previous Driver"])).toBeNull();
+    expect(regFromFolders(["XBD20XPUX"])).toBeNull(); // only a whole plate counts
+  });
+
+  it("walks up the folders (skipping Drive's own top labels) and returns the plate", async () => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_JSON = saJson;
+    const folders: Record<string, { name: string; parents?: string[] }> = {
+      f3: { name: "Previous Driver", parents: ["f2"] },
+      f2: { name: "BD20 XPU", parents: ["f1"] },
+      f1: { name: "E-CLASS", parents: ["f0"] },
+      f0: { name: "Computers" },
+    };
+    globalThis.fetch = (async (url: string) => {
+      const u = String(url);
+      if (u === "https://oauth2.googleapis.com/token")
+        return new Response(JSON.stringify({ access_token: "ya29.test", expires_in: 3600 }), { status: 200 });
+      if (u.includes("alt=media")) return new Response(JPEG as BodyInit, { status: 200 });
+      const id = u.split("/files/")[1]?.split("?")[0];
+      if (id && folders[id]) return new Response(JSON.stringify(folders[id]), { status: 200 });
+      if (id === ID)
+        return new Response(JSON.stringify({ name: "licence.jpg", mimeType: "image/jpeg", size: "12", parents: ["f3"] }), { status: 200 });
+      return new Response("{}", { status: 404 });
+    }) as any;
+    const f = await fetchLicenceFromDrive(`https://drive.google.com/file/d/${ID}/view`);
+    expect(f.folders).toEqual(["E-CLASS", "BD20 XPU", "Previous Driver"]);
+    expect(f.vehicleReg).toBe("BD20XPU");
+  });
+
+  it("a folder the service account can't see just ends the path; the licence still loads", async () => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_JSON = saJson;
+    globalThis.fetch = (async (url: string) => {
+      const u = String(url);
+      if (u === "https://oauth2.googleapis.com/token")
+        return new Response(JSON.stringify({ access_token: "ya29.test", expires_in: 3600 }), { status: 200 });
+      if (u.includes("alt=media")) return new Response(JPEG as BodyInit, { status: 200 });
+      if (u.includes(`/files/${ID}?`))
+        return new Response(JSON.stringify({ name: "licence.jpg", mimeType: "image/jpeg", size: "12", parents: ["hidden"] }), { status: 200 });
+      return new Response("{}", { status: 404 });
+    }) as any;
+    const f = await fetchLicenceFromDrive(`https://drive.google.com/file/d/${ID}/view`);
+    expect(f.folders).toEqual([]);
+    expect(f.vehicleReg).toBeNull();
+    expect(f.mimeType).toBe("image/jpeg");
   });
 });
