@@ -2569,13 +2569,12 @@ function Sidebar({
     { id: "dashboard", label: "Dashboard", Icon: LayoutDashboard },
     { id: "vehicles", label: "Vehicles", Icon: Car },
     { id: "services", label: "Service History", Icon: Wrench },
-    { id: "generations", label: "Reservations / Contracts", Icon: Calendar },
+    { id: "card-payments", label: "Card Payments", Icon: CreditCard },
   ];
 
   const driverItems: NavItem[] = [
     { id: "drivers", label: "Drivers", Icon: Users },
     { id: "bulk", label: "Bulk Driver Recognition", Icon: IdCard },
-    { id: "card-payments", label: "Card Payments", Icon: CreditCard },
     { id: "mileage", label: "Driver Mileage", Icon: Gauge },
     { id: "leads", label: "WhatsApp Leads", Icon: MessageSquare },
     { id: "accidents", label: "Accident Cases", Icon: AlertTriangle },
@@ -3006,12 +3005,6 @@ function MobileBottomNav({
       Icon: Icon.Crash,
     },
     {
-      id: "generations",
-      label: "Reservations / Contracts",
-      description: "Permission letters & contracts",
-      Icon: Icon.Calendar,
-    },
-    {
       id: "card-payments",
       label: "Card Payments",
       description: "Take payments on the Teya card machine",
@@ -3376,16 +3369,6 @@ function GlobalSearch({
                 meta: "Open accident reports",
                 searchKey: "accident",
                 view: "accidents" as View,
-              },
-            ]
-          : []),
-        ...(q.includes("generation") || q.includes("contract") || q.includes("permission")
-          ? [
-              {
-                label: "Generations",
-                meta: "Permission letters and contracts",
-                searchKey: "generation",
-                view: "generations" as View,
               },
             ]
           : []),
