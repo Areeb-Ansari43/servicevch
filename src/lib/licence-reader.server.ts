@@ -50,6 +50,9 @@ export async function readDrivingLicence(dataUrl: string): Promise<LicenceReadRe
   const choice = (getRuntimeEnv("LICENCE_READER") ?? "auto").trim().toLowerCase();
   const useAzure = choice !== "gemini" && Boolean(azureConfig()) && !/webp/.test(mimeType);
   const useGemini = choice !== "azure" && Boolean(geminiApiKey());
+  // Azure can't read WebP; with Azure forced (LICENCE_READER=azure) say so plainly.
+  if (/webp/.test(mimeType) && !useGemini && choice === "azure" && azureConfig())
+    return fail("WebP files can't be read with Azure. Please use a JPG, PNG or PDF of the licence.");
   if (!useAzure && !useGemini)
     return fail(
       "Licence reading isn't set up yet (add the Azure or Gemini settings). Please type the details in.",

@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { readDrivingLicenceFn } from "@/lib/licence.functions";
+import { readDrivingLicenceFn, readDrivingLicenceFromDriveFn } from "@/lib/licence.functions";
 import type { LicenceReadResult } from "@/lib/driving-licence";
 
 export type LicenceValues = {
@@ -48,6 +48,9 @@ const fmtDate = (ymd: string) => ymd.split("-").reverse().join("/");
  */
 export function LicenceScanner({ onRead }: { onRead: (v: LicenceValues) => void }) {
   const readFn = useServerFn(readDrivingLicenceFn);
+  const driveFn = useServerFn(readDrivingLicenceFromDriveFn);
+  const [link, setLink] = useState("");
+  const [fetching, setFetching] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -84,26 +87,7 @@ export function LicenceScanner({ onRead }: { onRead: (v: LicenceValues) => void 
         if (dataUrl.length > 12_400_000)
           throw new Error("That file is too large to read. Please use a smaller photo.");
         const res = (await readFn({ data: { file: dataUrl } })) as LicenceReadResult | undefined;
-        if (!res || typeof res !== "object" || !res.fullName) {
-          throw new Error(
-            "The licence reader didn't answer (server error). Please try again or type the details in.",
-          );
-        }
-        setResult(res);
-        if (!res.ok) {
-          setError(res.error || "Nothing could be read. Please try a clearer photo.");
-          return;
-        }
-        onRead({
-          fullName: res.fullName.value,
-          expiryDate: res.expiryDate.value,
-          licenceNumber: res.licenceNumber.value,
-          check: {
-            fullName: res.fullName.confidence !== "high",
-            expiryDate: res.expiryDate.confidence !== "high",
-            licenceNumber: res.licenceNumber.confidence !== "high",
-          },
-        });
+        applyResult(res);
       } catch (err) {
         setError(
           (err instanceof Error && err.message) ||
@@ -115,6 +99,62 @@ export function LicenceScanner({ onRead }: { onRead: (v: LicenceValues) => void 
     },
     [onRead, readFn],
   );
+
+  /** Same handling for an upload and a Drive link: show the read, then fill the form. */
+  function applyResult(res: LicenceReadResult | undefined) {
+    if (!res || typeof res !== "object" || !res.fullName) {
+      throw new Error(
+        "The licence reader didn't answer (server error). Please try again or type the details in.",
+      );
+    }
+    setResult(res);
+    if (!res.ok) {
+      setError(res.error || "Nothing could be read. Please try a clearer photo.");
+      return;
+    }
+    onRead({
+      fullName: res.fullName.value,
+      expiryDate: res.expiryDate.value,
+      licenceNumber: res.licenceNumber.value,
+      check: {
+        fullName: res.fullName.confidence !== "high",
+        expiryDate: res.expiryDate.confidence !== "high",
+        licenceNumber: res.licenceNumber.confidence !== "high",
+      },
+    });
+  }
+
+  /** "Paste Google Drive link": the server fetches the file and reads it. Nothing is saved. */
+  const fetchFromDrive = async () => {
+    const value = link.trim();
+    if (!value || busy || fetching) return;
+    setError(null);
+    // Quick check before asking the server (the server checks again).
+    if (!/^https:\/\/drive\.google\.com\//i.test(value)) {
+      setError("That isn't a Google Drive file link. Use the file's Share link, e.g. https://drive.google.com/file/d/…/view");
+      return;
+    }
+    setFetching(true);
+    setBusy(true);
+    setResult(null);
+    setFileName("Google Drive file");
+    try {
+      const res = await driveFn({ data: { link: value } });
+      if ("preview" in res) setPreview(res.preview ?? null);
+      if ("fileName" in res && res.fileName) setFileName(res.fileName);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      applyResult(res.read as LicenceReadResult);
+      setLink("");
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setFetching(false);
+      setBusy(false);
+    }
+  };
 
   const badge = (c: "high" | "check" | "missing") =>
     c === "high" ? (
@@ -183,9 +223,11 @@ export function LicenceScanner({ onRead }: { onRead: (v: LicenceValues) => void 
         )}
         <div className="min-w-0 flex-1">
           <div className="text-sm font-bold text-white">
-            {busy
-              ? "Reading licence…"
-              : result?.ok
+            {fetching
+              ? "Fetching from Google Drive…"
+              : busy
+                ? "Reading licence…"
+                : result?.ok
                 ? "Licence read. Check the details below"
                 : "Drop a driving licence here"}
           </div>
@@ -202,8 +244,57 @@ export function LicenceScanner({ onRead }: { onRead: (v: LicenceValues) => void 
         ) : null}
       </div>
 
+      {/* Or paste a Google Drive link (read by the server with the CRM's service account) */}
+      <div className="rounded-xl border border-white/10 bg-black/20 p-2.5">
+        <label htmlFor="licence-drive-link" className="flex items-center gap-1.5 text-[11px] font-semibold text-[#c9d1dc]">
+          <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-[#ff8a3d]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
+          Or paste a Google Drive link
+        </label>
+        <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+          <input
+            id="licence-drive-link"
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            value={link}
+            disabled={busy}
+            onChange={(e) => setLink(e.target.value)}
+            onKeyDown={(e) => {
+              // This box sits inside the Add Driver form: Enter fetches the licence, never saves the driver.
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void fetchFromDrive();
+              }
+            }}
+            placeholder="https://drive.google.com/file/d/…/view"
+            className="min-w-0 flex-1 rounded-lg border border-white/15 bg-[#142131] px-3 py-2.5 text-[16px] text-white placeholder:text-[#5b6478] focus:border-[#ff6a00] focus:outline-none focus:ring-2 focus:ring-[#ff6a00]/30 disabled:opacity-60 sm:text-sm"
+          />
+          <button
+            type="button"
+            onClick={() => void fetchFromDrive()}
+            disabled={busy || !link.trim()}
+            className="vch-press inline-flex h-[42px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#ff6a00] px-4 text-sm font-bold text-white hover:bg-[#e05d00] disabled:opacity-40"
+          >
+            {fetching ? (
+              <>
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> Fetching…
+              </>
+            ) : (
+              "Fetch licence"
+            )}
+          </button>
+        </div>
+        <p className="mt-1.5 text-[10px] text-[#8b95a8]">
+          The file must be shared with the CRM's Google account. JPG, PNG, WebP or PDF, up to 10 MB.
+        </p>
+      </div>
+
       {error && (
-        <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-[12px] text-red-200">
+        <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-[12px] text-red-200">
           {error}
         </div>
       )}

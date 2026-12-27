@@ -719,3 +719,13 @@ describe("Transcript Evaluation Suite (40+ Real World Scenarios)", () => {
     expect(sanitizeDashes(rawWithEnDash)).toBe("Weekly rate: 2021, 2024 models.");
   });
 });
+
+describe("long messages are not greetings", () => {
+  test("a message starting with Hi, or containing 'start', is not a menu request", () => {
+    expect(isMenuReset("Hi, thank you for checking. Yes, I would like to go ahead with the Mercedes Vito")).toBe(false);
+    expect(isMenuReset("I have PCO licence and I am ready to start ASAP")).toBe(false);
+    expect(isMenuReset("Hi, just to confirm, I do NOT want an electric car.")).toBe(false);
+    expect(isMenuReset("can you send me the main menu please")).toBe(true);
+    expect(isMenuReset("Hi")).toBe(true);
+  });
+});

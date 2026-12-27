@@ -19,3 +19,16 @@ export const readDrivingLicenceFn = createServerFn({ method: "POST" })
     const { readDrivingLicence } = await import("@/lib/licence-reader.server");
     return readDrivingLicence(data.file);
   });
+
+/**
+ * Staff-only: fetch a licence from a Google Drive link (service account, drive.readonly) and
+ * read it with the same reader as an upload. Nothing is saved; the form fills in for checking.
+ */
+export const readDrivingLicenceFromDriveFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ link: z.string().trim().min(1).max(2048) }).parse(d))
+  .handler(async ({ data, context }) => {
+    await resolveStaffEmail(context as Parameters<typeof resolveStaffEmail>[0]);
+    const { readLicenceFromDriveLink } = await import("@/lib/drive-licence.server");
+    return readLicenceFromDriveLink(data.link);
+  });
