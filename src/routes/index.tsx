@@ -5952,7 +5952,35 @@ function AddDriverModal({
   const [licenceNumber, setLicenceNumber] = useState("");
   // Fields filled from the licence photo: "read" (green) or "check" (amber) until edited.
   const [fromLicence, setFromLicence] = useState<Record<string, "read" | "check">>({});
-  const applyLicence = useCallback((v: LicenceValues) => {
+  // Picking a car fills its terms from the price sheet (Sheet 1 rent, Sheet 2 allowance, 20p/mile).
+  const pickVehicle = (val: string) => {
+    setVehicleId(val);
+    setVehicleMissing(false);
+    const newV = vehicles.find((v) => v.id === val);
+    if (newV) {
+      const t = carTermsFor(newV);
+      const rent = t.weeklyRent ?? getVehicleWeeklyPrice(newV.make, newV.model);
+      setWeeklyRent(String(rent));
+      if (t.monthlyAllowance) setAllowance(String(t.monthlyAllowance));
+      setExcessRate(String(t.excessRatePence));
+      const defDep = t.deposit ?? newV.default_deposit ?? getVehicleDefaultDeposit(newV.make, newV.model);
+      setDepositTotal(String(defDep));
+    }
+  };
+  // Plate found in the Google Drive folder names: what happened with it, shown under "Linked Vehicle".
+  const [folderCar, setFolderCar] = useState<null | { reg: string; status: "picked" | "different" | "not_in_fleet" }>(null);
+  const applyLicence = (v: LicenceValues) => {
+    setFolderCar(null);
+    if (v.vehicleReg) {
+      const shown = v.vehicleReg.replace(/^([A-Z]{2}\d{2})([A-Z]{3})$/, "$1 $2");
+      const norm = (x: string) => x.replace(/\s+/g, "").toUpperCase();
+      const match = vehicles.find((x) => norm(x.registration) === norm(v.vehicleReg!));
+      if (!match) setFolderCar({ reg: shown, status: "not_in_fleet" });
+      else if (!vehicleId) {
+        pickVehicle(match.id);
+        setFolderCar({ reg: shown, status: "picked" });
+      } else if (vehicleId !== match.id) setFolderCar({ reg: shown, status: "different" });
+    }
     const next: Record<string, "read" | "check"> = {};
     if (v.fullName) {
       setName(v.fullName);
@@ -5967,7 +5995,7 @@ function AddDriverModal({
       next.number = v.check.licenceNumber ? "check" : "read";
     }
     setFromLicence(next);
-  }, []);
+  };
   const ring = (key: string) =>
     fromLicence[key] === "check"
       ? " ring-2 ring-amber-400/70"
@@ -6086,22 +6114,22 @@ function AddDriverModal({
               value={vehicleId}
               invalid={vehicleMissing}
               onChange={(val) => {
-                setVehicleId(val);
-                setVehicleMissing(false);
-                const newV = vehicles.find((v) => v.id === val);
-                if (newV) {
-                  // Each car's own terms from the price sheet (Sheet 1 rent, Sheet 2 allowance, 20p/mile)
-                  const t = carTermsFor(newV);
-                  const rent = t.weeklyRent ?? getVehicleWeeklyPrice(newV.make, newV.model);
-                  setWeeklyRent(String(rent));
-                  if (t.monthlyAllowance) setAllowance(String(t.monthlyAllowance));
-                  setExcessRate(String(t.excessRatePence));
-                  const defDep = t.deposit ?? newV.default_deposit ?? getVehicleDefaultDeposit(newV.make, newV.model);
-                  setDepositTotal(String(defDep));
-                }
+                pickVehicle(val);
+                setFolderCar(null);
               }}
             />
             {vehicleMissing && <p className="mt-1 text-[11px] text-red-300">Search for and pick the driver's car.</p>}
+            {folderCar && (
+              <p
+                className={`mt-1 text-[11px] ${folderCar.status === "picked" ? "text-emerald-300" : "text-amber-200"}`}
+              >
+                {folderCar.status === "picked"
+                  ? `Picked from the Google Drive folder (${folderCar.reg}). Check it's the right car.`
+                  : folderCar.status === "different"
+                    ? `The Google Drive folder says ${folderCar.reg}, but a different car is selected. Check which is right.`
+                    : `The Google Drive folder says ${folderCar.reg}, but that car isn't in your fleet list. Pick the car yourself.`}
+              </p>
+            )}
           </Field>
           <Grid2>
             <Field label="Rent Start Date">
